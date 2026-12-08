@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="uz" class="glass">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#03050E" />
+    <script>
+      try {
+        var r = document.documentElement;
+        var h = new Date().getHours();
+        var autoTheme = h >= 6 && h < 18 ? 'light' : 'glass';
+        var savedTheme = localStorage.getItem('adham_portfolio_theme');
+        var savedPhase = localStorage.getItem('adham_portfolio_theme_phase');
+        var active =
+          (savedTheme === 'light' || savedTheme === 'glass') && savedPhase === autoTheme
+            ? savedTheme
+            : autoTheme;
+        if (active === 'light') {
+          r.classList.remove('dark', 'glass');
+          var mLight = document.querySelector('meta[name="theme-color"]');
+          if (mLight) mLight.setAttribute('content', '#F7F8FC');
+        } else {
+          r.classList.remove('dark');
+          r.classList.add('glass');
+        }
+      } catch (e) {}
+    </script>
+    <title>ADHAM. — Adham Ochilov | Sun’iy intellekt va raqamli mahsulotlar</title>
+    <meta
+      name="description"
+      content="Adham Ochilovning shaxsiy portfoliosi. Sun’iy intellektga asoslangan dasturlar, avtomatlashtirish tizimlari, Telegram botlar va veb-mahsulotlar."
+    />
+
+    <!-- Open Graph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="ADHAM." />
+    <meta
+      property="og:title"
+      content="ADHAM. — Adham Ochilov | Sun’iy intellekt va raqamli mahsulotlar"
+    />
+    <meta
+      property="og:description"
+      content="Adham Ochilovning shaxsiy portfoliosi. Sun’iy intellektga asoslangan dasturlar, avtomatlashtirish tizimlari, Telegram botlar va veb-mahsulotlar."
+    />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta
+      name="twitter:title"
+      content="ADHAM. — Adham Ochilov | Sun’iy intellekt va raqamli mahsulotlar"
+    />
+    <meta
+      name="twitter:description"
+      content="Adham Ochilovning shaxsiy portfoliosi. Sun’iy intellektga asoslangan dasturlar, avtomatlashtirish tizimlari, Telegram botlar va veb-mahsulotlar."
+    />
+
+    <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
+
+    <!-- Fonts: Onest (Modern Display), Manrope (Crisp UI/Body), JetBrains Mono -->
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500;600&family=Manrope:wght@500;600;700;800&family=Onest:wght@600;700;800;900&display=swap"
+      rel="stylesheet"
+    />
+
+    <!-- Structured Data -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "Person",
+        "name": "Adham Ochilov",
+        "alternateName": "ADHAM.",
+        "jobTitle": "AI-Focused Software Developer & Digital Product Creator",
+        "address": {
+          "@type": "PostalAddress",
+          "addressLocality": "Sherobod",
+          "addressRegion": "Surxondaryo",
+          "addressCountry": "UZ"
+        },
+        "alumniOf": {
+          "@type": "CollegeOrUniversity",
+          "name": "Qarshi State Technical University"
+        },
+        "email": "mailto:ochilovadham1204@gmail.com",
+        "sameAs": [
+          "https://github.com/Adham1412",
+          "https://t.me/adham04_1412",
+          "https://www.instagram.com/ochilov_adham_",
+          "https://www.youtube.com/@ochilov_adham"
+        ]
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
