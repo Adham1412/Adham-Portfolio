@@ -8,13 +8,11 @@
       try {
         var r = document.documentElement;
         var h = new Date().getHours();
-        var autoTheme = h >= 6 && h < 18 ? 'light' : 'glass';
-        var savedTheme = localStorage.getItem('adham_portfolio_theme');
-        var savedPhase = localStorage.getItem('adham_portfolio_theme_phase');
-        var active =
-          (savedTheme === 'light' || savedTheme === 'glass') && savedPhase === autoTheme
-            ? savedTheme
-            : autoTheme;
+        var active = h >= 6 && h < 18 ? 'light' : 'glass';
+        try {
+          localStorage.removeItem('adham_portfolio_theme');
+          localStorage.removeItem('adham_portfolio_theme_phase');
+        } catch (err) {}
         if (active === 'light') {
           r.classList.remove('dark', 'glass');
           var mLight = document.querySelector('meta[name="theme-color"]');

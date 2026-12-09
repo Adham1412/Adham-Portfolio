@@ -21,19 +21,13 @@ const ThemeContext = createContext<ThemeContextValue | null>(null);
 
 function resolveInitialState(): { theme: Theme; isAuto: boolean } {
   if (typeof window === 'undefined') return { theme: 'glass', isAuto: true };
-  const autoTheme = getAutoThemeForHour(new Date().getHours());
   try {
-    const savedTheme = window.localStorage.getItem(THEME_STORAGE_KEY);
-    const savedPhase = window.localStorage.getItem(THEME_PHASE_STORAGE_KEY);
-    if ((savedTheme === 'light' || savedTheme === 'glass') && savedPhase === autoTheme) {
-      return { theme: savedTheme, isAuto: savedTheme === autoTheme };
-    }
     window.localStorage.removeItem(THEME_STORAGE_KEY);
     window.localStorage.removeItem(THEME_PHASE_STORAGE_KEY);
   } catch {
-    // Ignore storage read errors
+    // Ignore storage cleanup errors
   }
-  return { theme: autoTheme, isAuto: true };
+  return { theme: getAutoThemeForHour(new Date().getHours()), isAuto: true };
 }
 
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
@@ -44,42 +38,20 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const setTheme = useCallback((next: Theme) => {
     const currentAuto = getAutoThemeForHour(new Date().getHours());
     setThemeState(next);
-    if (next === currentAuto) {
-      setIsAuto(true);
-      try {
-        window.localStorage.removeItem(THEME_STORAGE_KEY);
-        window.localStorage.removeItem(THEME_PHASE_STORAGE_KEY);
-      } catch {
-        // Ignore storage write errors
-      }
-    } else {
-      setIsAuto(false);
-      try {
-        window.localStorage.setItem(THEME_STORAGE_KEY, next);
-        window.localStorage.setItem(THEME_PHASE_STORAGE_KEY, currentAuto);
-      } catch {
-        // Ignore storage write errors
-      }
-    }
+    setIsAuto(next === currentAuto);
   }, []);
 
   const resetToAuto = useCallback(() => {
     const currentAuto = getAutoThemeForHour(new Date().getHours());
     setThemeState(currentAuto);
     setIsAuto(true);
-    try {
-      window.localStorage.removeItem(THEME_STORAGE_KEY);
-      window.localStorage.removeItem(THEME_PHASE_STORAGE_KEY);
-    } catch {
-      // Ignore storage write errors
-    }
   }, []);
 
   const toggleTheme = useCallback(() => {
     setTheme(theme === 'glass' ? 'light' : 'glass');
   }, [theme, setTheme]);
 
-  // Automatically sync theme when clock crosses day (06:00) or night (18:00)
+  // Automatically sync theme when clock crosses day (06:00) or night (18:00), or when returning to tab
   useEffect(() => {
     let lastAutoPhase = getAutoThemeForHour(new Date().getHours());
 
@@ -93,18 +65,26 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
         // Day/night boundary crossed: resume automatic clock-driven theme
         setThemeState(nextAuto);
         setIsAuto(true);
-        try {
-          window.localStorage.removeItem(THEME_STORAGE_KEY);
-          window.localStorage.removeItem(THEME_PHASE_STORAGE_KEY);
-        } catch {
-          // Ignore storage write errors
-        }
       }
       lastAutoPhase = nextAuto;
     };
 
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        checkSchedule();
+      }
+    };
+
     const interval = window.setInterval(checkSchedule, 15000);
-    return () => window.clearInterval(interval);
+    window.addEventListener('focus', checkSchedule);
+    window.addEventListener('pageshow', checkSchedule);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.clearInterval(interval);
+      window.removeEventListener('focus', checkSchedule);
+      window.removeEventListener('pageshow', checkSchedule);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
   }, [isAuto, theme]);
 
   useEffect(() => {
