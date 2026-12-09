@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { ArrowUpRight, Link2, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BEYOND_CODE_LINKS, PERSONAL_CONFIG } from '../data/personal';
-import { CLOSING_VOICE_AUDIO } from '../data/projectTourAudio';
 import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 import { LiveSubtitleText } from './LiveSubtitleText';
@@ -57,16 +56,19 @@ export function ClosingTourModal() {
     }
   }, [isOpen, tour.stage]);
 
+  const track =
+    tour.currentStep.kind === 'closing'
+      ? tour.currentStep.track
+      : tour.steps[tour.steps.length - 1].track;
+
   const nextCue = useMemo(() => {
     if (!tour.activeCue) return null;
-    const idx = CLOSING_VOICE_AUDIO.cues.findIndex(
-      (c) => c.startSec === tour.activeCue?.startSec
-    );
-    if (idx >= 0 && idx + 1 < CLOSING_VOICE_AUDIO.cues.length) {
-      return CLOSING_VOICE_AUDIO.cues[idx + 1];
+    const idx = track.cues.findIndex((c) => c.startSec === tour.activeCue?.startSec);
+    if (idx >= 0 && idx + 1 < track.cues.length) {
+      return track.cues[idx + 1];
     }
     return null;
-  }, [tour.activeCue]);
+  }, [track.cues, tour.activeCue]);
 
   const stageLabelMap: Record<TourStage, string> = {
     media: t.tour.closingStagePlatforms,
@@ -89,8 +91,8 @@ export function ClosingTourModal() {
 
   let activeReferralIdx = -1;
   if (isOpen && tour.stage === 'details' && referralItems.length > 0) {
-    const start = CLOSING_VOICE_AUDIO.stageTiming.detailsStart;
-    const span = Math.max(1, CLOSING_VOICE_AUDIO.stageTiming.linksStart - start);
+    const start = track.stageTiming.detailsStart;
+    const span = Math.max(1, track.stageTiming.linksStart - start);
     const ratio = Math.max(0, Math.min(0.999, (tour.currentTime - start) / span));
     activeReferralIdx = Math.floor(ratio * referralItems.length);
   }

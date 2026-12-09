@@ -48,7 +48,7 @@ export function LiveSubtitleText({
     <div className="min-h-[2.75rem] sm:min-h-[3.25rem] flex flex-col justify-center space-y-0.5">
       <AnimatePresence mode="wait">
         <motion.p
-          key={`${cueKeyPrefix}-${activeCue.startSec}`}
+          key={`${cueKeyPrefix}-${activeCue.startSec}-${activeCue.text.slice(0, 16)}`}
           initial={{ opacity: 0, y: 3 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -2 }}

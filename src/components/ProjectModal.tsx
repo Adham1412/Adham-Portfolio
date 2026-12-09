@@ -2,7 +2,6 @@ import { useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { ExternalLink, Github, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
-import { PROJECT_VOICE_AUDIO } from '../data/projectTourAudio';
 import type { ProjectItem } from '../data/projects';
 import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
@@ -62,7 +61,10 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
   }, [isTourControlling, tour.stage, tour.showSubtitles, project?.id]);
 
   // Exact audio-timestamped slide selection for multi-screenshot projects
-  const audioMeta = project ? PROJECT_VOICE_AUDIO[project.id] : null;
+  const audioMeta =
+    project && tour.currentStep.kind === 'project' && tour.currentStep.id === project.id
+      ? tour.currentStep.track
+      : null;
   const screenshotCount = project?.screenshots?.length ?? (project?.screenshotUrl ? 1 : 0);
   let forcedSlideIndex: number | undefined;
   if (isTourControlling && audioMeta && screenshotCount > 1 && audioMeta.stageTiming.slideCueTimes) {

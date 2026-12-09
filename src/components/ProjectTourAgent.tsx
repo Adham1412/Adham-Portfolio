@@ -31,7 +31,7 @@ export function ProjectTourAgent() {
               aria-hidden="true"
               animate={{ scale: [1, 1.34, 1], opacity: [0.42, 0, 0.42] }}
               transition={{ duration: 2.8, repeat: Infinity, ease: 'easeInOut' }}
-              className="pointer-events-none absolute -inset-1 rounded-full bg-[var(--accent)]/35 blur-[2px]"
+              className="pointer-events-none absolute -inset-1 rounded-full bg-[var(--accent)]/35 blur-[2px] will-change-transform"
             />
 
             {/* Floating kinetic AI Agent trigger button */}
@@ -43,7 +43,7 @@ export function ProjectTourAgent() {
               transition={{ duration: 3.2, repeat: Infinity, ease: 'easeInOut' }}
               whileHover={{ scale: 1.04 }}
               whileTap={{ scale: 0.96 }}
-              className="group relative flex items-center gap-2.5 rounded-full p-1.5 pr-4 min-h-[48px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg backdrop-blur-xl cursor-pointer overflow-hidden"
+              className="group relative flex items-center gap-2.5 rounded-full p-1.5 pr-4 min-h-[48px] border border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-lg backdrop-blur-md cursor-pointer overflow-hidden will-change-transform"
             >
               {/* Rotating orbital cosmic ring around the orb core */}
               <span className="relative flex h-9 w-9 items-center justify-center rounded-full shrink-0">
@@ -51,7 +51,7 @@ export function ProjectTourAgent() {
                   aria-hidden="true"
                   animate={{ rotate: 360 }}
                   transition={{ duration: 6, repeat: Infinity, ease: 'linear' }}
-                  className="absolute inset-0 rounded-full opacity-90"
+                  className="absolute inset-0 rounded-full opacity-90 will-change-transform"
                   style={{
                     background:
                       'conic-gradient(from 0deg, var(--accent), rgba(196,181,253,0.95), transparent 55%, var(--accent))',
@@ -96,7 +96,7 @@ export function ProjectTourAgent() {
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.92, y: 10 }}
             transition={{ duration: 0.18 }}
-            className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[var(--accent)] bg-[var(--bg-surface)] px-3 py-2 min-h-[46px] shadow-xl backdrop-blur-xl max-w-[84vw] sm:max-w-xs"
+            className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[var(--accent)] bg-[var(--bg-surface)] px-3 py-2 min-h-[46px] shadow-xl backdrop-blur-md max-w-[84vw] sm:max-w-xs"
           >
             <span className="relative flex h-7 w-7 items-center justify-center rounded-full bg-[var(--accent)] text-[var(--accent-fg)] shrink-0">
               <AudioLines className="w-3.5 h-3.5 animate-pulse" />

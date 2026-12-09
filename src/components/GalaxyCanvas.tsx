@@ -53,8 +53,7 @@ function gaussianRandom(): number {
   return Math.sqrt(-2.0 * Math.log(u)) * Math.cos(2.0 * Math.PI * v);
 }
 
-function createNebulaLayer(): HTMLCanvasElement {
-  const size = 1400;
+function createNebulaLayer(size = 1200): HTMLCanvasElement {
   const offscreen = document.createElement('canvas');
   offscreen.width = size;
   offscreen.height = size;
@@ -148,14 +147,15 @@ export function GalaxyCanvas() {
     if (!ctx) return;
 
     const prefersReducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const nebulaLayer = createNebulaLayer();
+    const isNarrowViewport = window.innerWidth < 768;
+    const nebulaLayer = createNebulaLayer(isNarrowViewport ? 720 : 1200);
 
     const galaxyStars: GalaxyStar[] = [];
     const arms = 4;
-    const totalGalaxyStars = 1750;
+    const totalGalaxyStars = isNarrowViewport ? 820 : 1650;
 
     for (let i = 0; i < totalGalaxyStars; i++) {
-      const isCoreCluster = i < 320;
+      const isCoreCluster = i < (isNarrowViewport ? 160 : 310);
       const radiusRatio = isCoreCluster
         ? Math.pow(Math.random(), 1.9) * 0.22
         : 0.07 + Math.pow(Math.random(), 0.94) * 0.93;
@@ -197,7 +197,8 @@ export function GalaxyCanvas() {
       });
     }
 
-    const fieldStars: FieldStar[] = Array.from({ length: 420 }, () => {
+    const fieldStarCount = isNarrowViewport ? 220 : 400;
+    const fieldStars: FieldStar[] = Array.from({ length: fieldStarCount }, () => {
       const r = Math.random();
       return {
         x: Math.random(),
@@ -217,19 +218,49 @@ export function GalaxyCanvas() {
     let width = 0;
     let height = 0;
     let dpr = 1;
+    let scrollShiftY = (window.scrollY || 0) * 0.03;
+
+    // Pre-rendered sky backdrop offscreen canvas (rebuilt only on resize, not 60x/sec)
+    const skyCanvas = document.createElement('canvas');
+    const skyCtx = skyCanvas.getContext('2d', { alpha: false });
 
     const resize = () => {
-      dpr = Math.min(window.devicePixelRatio || 1, 3);
       width = window.innerWidth;
       height = window.innerHeight;
+      const maxDpr = width < 768 ? 1.5 : 2;
+      dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+
       canvas.width = Math.floor(width * dpr);
       canvas.height = Math.floor(height * dpr);
       canvas.style.width = `${width}px`;
       canvas.style.height = `${height}px`;
+
+      if (skyCtx) {
+        skyCanvas.width = Math.max(1, Math.floor(width));
+        skyCanvas.height = Math.max(1, Math.floor(height));
+        const sky = skyCtx.createRadialGradient(
+          width * 0.52,
+          height * 0.45,
+          16,
+          width * 0.5,
+          height * 0.5,
+          Math.max(width, height) * 0.85
+        );
+        sky.addColorStop(0, '#050816');
+        sky.addColorStop(0.5, '#02040c');
+        sky.addColorStop(1, '#010206');
+        skyCtx.fillStyle = sky;
+        skyCtx.fillRect(0, 0, width, height);
+      }
     };
 
     resize();
-    window.addEventListener('resize', resize);
+    window.addEventListener('resize', resize, { passive: true });
+
+    const handleScroll = () => {
+      scrollShiftY = (window.scrollY || 0) * 0.03;
+    };
+    window.addEventListener('scroll', handleScroll, { passive: true });
 
     let targetPointerX = 0;
     let targetPointerY = 0;
@@ -247,8 +278,14 @@ export function GalaxyCanvas() {
     let rafId = 0;
     let lastTime = performance.now();
     let elapsed = 0;
+    let isVisible = !document.hidden;
 
     const renderFrame = (now: number) => {
+      if (!isVisible) {
+        rafId = 0;
+        return;
+      }
+
       const dt = Math.min((now - lastTime) / 1000, 0.05);
       lastTime = now;
       if (!prefersReducedMotion) {
@@ -258,48 +295,33 @@ export function GalaxyCanvas() {
       currentPointerX += (targetPointerX - currentPointerX) * 0.04;
       currentPointerY += (targetPointerY - currentPointerY) * 0.04;
 
-      const scrollShiftY = (window.scrollY || 0) * 0.03;
-
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
-      // 1. Deep obsidian space backdrop (dark, restrained contrast)
-      const sky = ctx.createRadialGradient(
-        width * 0.52,
-        height * 0.45,
-        16,
-        width * 0.5,
-        height * 0.5,
-        Math.max(width, height) * 0.85
-      );
-      sky.addColorStop(0, '#050816');
-      sky.addColorStop(0.5, '#02040c');
-      sky.addColorStop(1, '#010206');
-      ctx.fillStyle = sky;
-      ctx.fillRect(0, 0, width, height);
+      // 1. Pre-rendered obsidian space backdrop (fast blit)
+      if (skyCanvas.width > 0 && skyCanvas.height > 0) {
+        ctx.drawImage(skyCanvas, 0, 0, width, height);
+      } else {
+        ctx.fillStyle = '#02040c';
+        ctx.fillRect(0, 0, width, height);
+      }
 
       // 2. Pinpoint background deep-field stars
       for (let i = 0; i < fieldStars.length; i++) {
         const star = fieldStars[i];
-        const px = ((star.x * width - currentPointerX * star.depth * 0.4 + width) % width);
+        const px = (star.x * width - currentPointerX * star.depth * 0.4 + width) % width;
         const py =
-          ((star.y * height -
+          (star.y * height -
             (scrollShiftY * star.depth * 0.35 + currentPointerY * star.depth * 0.4) +
             height * 10) %
-            height);
+          height;
 
         const twinkle =
           0.65 + 0.35 * Math.sin(elapsed * star.twinkleSpeed + star.twinklePhase);
         ctx.globalAlpha = star.alpha * twinkle;
         ctx.fillStyle = star.color;
 
-        if (star.size <= 0.72) {
-          const d = star.size * 1.5;
-          ctx.fillRect(px - d * 0.5, py - d * 0.5, d, d);
-        } else {
-          ctx.beginPath();
-          ctx.arc(px, py, star.size, 0, Math.PI * 2);
-          ctx.fill();
-        }
+        const d = star.size <= 0.72 ? star.size * 1.5 : star.size * 1.7;
+        ctx.fillRect(px - d * 0.5, py - d * 0.5, d, d);
       }
       ctx.globalAlpha = 1;
 
@@ -344,8 +366,8 @@ export function GalaxyCanvas() {
         ctx.globalAlpha = star.alpha * twinkle;
         ctx.fillStyle = star.color;
 
-        if (star.size <= 0.75) {
-          const d = star.size * 1.45;
+        if (star.size <= 1.12) {
+          const d = star.size * 1.5;
           ctx.fillRect(sx - d * 0.5, sy - d * 0.5, d, d);
         } else {
           ctx.beginPath();
@@ -416,16 +438,27 @@ export function GalaxyCanvas() {
         }
       }
 
-      if (!prefersReducedMotion) {
+      if (!prefersReducedMotion && isVisible) {
         rafId = window.requestAnimationFrame(renderFrame);
       }
     };
 
+    const handleVisibilityChange = () => {
+      isVisible = !document.hidden;
+      if (isVisible && !prefersReducedMotion && rafId === 0) {
+        lastTime = performance.now();
+        rafId = window.requestAnimationFrame(renderFrame);
+      }
+    };
+
+    document.addEventListener('visibilitychange', handleVisibilityChange);
     rafId = window.requestAnimationFrame(renderFrame);
 
     return () => {
       window.cancelAnimationFrame(rafId);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
       window.removeEventListener('resize', resize);
+      window.removeEventListener('scroll', handleScroll);
       window.removeEventListener('pointermove', handlePointerMove);
     };
   }, []);
@@ -434,7 +467,7 @@ export function GalaxyCanvas() {
     <canvas
       ref={canvasRef}
       aria-hidden="true"
-      className="fixed inset-0 z-0 pointer-events-none block"
+      className="fixed inset-0 z-0 pointer-events-none block will-change-transform"
     />
   );
 }

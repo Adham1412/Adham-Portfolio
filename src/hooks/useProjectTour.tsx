@@ -9,12 +9,13 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  TOUR_STEPS,
+  getTourSteps,
   type ProjectVoiceAudio,
   type SubtitleCue,
   type TourStep,
 } from '../data/projectTourAudio';
 import type { ProjectId, ProjectItem } from '../data/projects';
+import { useI18n } from '../i18n';
 
 export type TourPhase = 'idle' | 'traveling' | 'presenting';
 export type TourStage = 'media' | 'overview' | 'details' | 'links';
@@ -26,6 +27,7 @@ const SILENT_UNLOCK_WAV =
 interface ProjectTourContextValue {
   isActive: boolean;
   phase: TourPhase;
+  steps: TourStep[];
   currentStepIndex: number;
   currentStep: TourStep;
   currentProject: ProjectItem | null;
@@ -75,12 +77,24 @@ function findActiveCue(currentTime: number, cues: SubtitleCue[]): SubtitleCue | 
 }
 
 export function ProjectTourProvider({ children }: { children: ReactNode }) {
+  const { lang } = useI18n();
+  const steps = useMemo(() => getTourSteps(lang), [lang]);
+
   const [phase, setPhase] = useState<TourPhase>('idle');
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
-  const [duration, setDuration] = useState(TOUR_STEPS[0].track.durationSec);
+  const [duration, setDuration] = useState(steps[0].track.durationSec);
   const [showSubtitles, setShowSubtitles] = useState(true);
+
+  const stepsRef = useRef(steps);
+  stepsRef.current = steps;
+  const phaseRef = useRef(phase);
+  phaseRef.current = phase;
+  const currentStepIndexRef = useRef(currentStepIndex);
+  currentStepIndexRef.current = currentStepIndex;
+  const isPlayingRef = useRef(isPlaying);
+  isPlayingRef.current = isPlaying;
 
   const deckARef = useRef<HTMLAudioElement | null>(null);
   const deckBRef = useRef<HTMLAudioElement | null>(null);
@@ -235,10 +249,37 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     () => {}
   );
 
+  const attachAudioListeners = useCallback(
+    (audio: HTMLAudioElement, safeIndex: number, seq: number) => {
+      audio.ontimeupdate = () => {
+        if (sessionSeqRef.current !== seq) return;
+        setCurrentTime(audio.currentTime);
+      };
+      audio.onloadedmetadata = () => {
+        if (sessionSeqRef.current !== seq) return;
+        if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          setDuration(audio.duration);
+        }
+      };
+      audio.onended = () => {
+        if (sessionSeqRef.current !== seq) return;
+        if (safeIndex < stepsRef.current.length - 1) {
+          attachPlaybackAndStartRef.current(safeIndex + 1, false);
+        } else {
+          setIsPlaying(false);
+          setCurrentTime(0);
+          setPhase('idle');
+        }
+      };
+    },
+    []
+  );
+
   const navigateAndPresent = useCallback(
     (index: number, fromUserGesture: boolean, delayForFadeMs: number) => {
-      const safeIndex = Math.max(0, Math.min(TOUR_STEPS.length - 1, index));
-      const step = TOUR_STEPS[safeIndex];
+      const currentSteps = stepsRef.current;
+      const safeIndex = Math.max(0, Math.min(currentSteps.length - 1, index));
+      const step = currentSteps[safeIndex];
       const track = step.track;
       const seq = ++sessionSeqRef.current;
 
@@ -287,26 +328,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
           if (sessionSeqRef.current !== seq) return;
           audioStartTimerRef.current = null;
 
-          nextAudio.ontimeupdate = () => {
-            if (sessionSeqRef.current !== seq) return;
-            setCurrentTime(nextAudio.currentTime);
-          };
-          nextAudio.onloadedmetadata = () => {
-            if (sessionSeqRef.current !== seq) return;
-            if (Number.isFinite(nextAudio.duration) && nextAudio.duration > 0) {
-              setDuration(nextAudio.duration);
-            }
-          };
-          nextAudio.onended = () => {
-            if (sessionSeqRef.current !== seq) return;
-            if (safeIndex < TOUR_STEPS.length - 1) {
-              attachPlaybackAndStartRef.current(safeIndex + 1, false);
-            } else {
-              setIsPlaying(false);
-              setCurrentTime(0);
-              setPhase('idle');
-            }
-          };
+          attachAudioListeners(nextAudio, safeIndex, seq);
 
           try {
             nextAudio.currentTime = 0;
@@ -337,7 +359,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
         setPhase('presenting');
       }, modalDelay);
     },
-    [clearTimers, fadeInElement, fadeOutElement, getActiveAudio]
+    [attachAudioListeners, clearTimers, fadeInElement, fadeOutElement, getActiveAudio]
   );
 
   useEffect(() => {
@@ -345,6 +367,37 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       navigateAndPresent(idx, fromUserGesture, fromUserGesture ? 220 : 320);
     };
   }, [navigateAndPresent]);
+
+  const prevLangRef = useRef(lang);
+  useEffect(() => {
+    if (prevLangRef.current === lang) return;
+    prevLangRef.current = lang;
+
+    const idx = currentStepIndexRef.current;
+    const step = stepsRef.current[idx] ?? stepsRef.current[0];
+
+    if (phaseRef.current === 'idle') {
+      setDuration(step.track.durationSec);
+      return;
+    }
+
+    if (isPlayingRef.current) {
+      navigateAndPresent(idx, true, 160);
+    } else {
+      const seq = ++sessionSeqRef.current;
+      clearTimers();
+      const activeAudio = getActiveAudio();
+      if (activeAudio) {
+        activeAudio.pause();
+        activeAudio.src = step.track.audioUrl;
+        activeAudio.load();
+        activeAudio.volume = 1;
+        attachAudioListeners(activeAudio, idx, seq);
+      }
+      setCurrentTime(0);
+      setDuration(step.track.durationSec);
+    }
+  }, [lang, attachAudioListeners, clearTimers, getActiveAudio, navigateAndPresent]);
 
   const startTour = useCallback(
     (startStepIndex = 0) => {
@@ -365,7 +418,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
   const jumpToProject = useCallback(
     (projectIndex: number) => {
       unlockSecondaryDeckOnce();
-      // Index 0 is intro; projects begin at TOUR_STEPS[1]
+      // Index 0 is intro; projects begin at steps[1]
       navigateAndPresent(projectIndex + 1, true, 240);
     },
     [navigateAndPresent, unlockSecondaryDeckOnce]
@@ -387,12 +440,14 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
   }, [getActiveAudio, isPlaying]);
 
   const nextStep = useCallback(() => {
-    const nextIdx = currentStepIndex >= TOUR_STEPS.length - 1 ? 0 : currentStepIndex + 1;
+    const total = stepsRef.current.length;
+    const nextIdx = currentStepIndex >= total - 1 ? 0 : currentStepIndex + 1;
     jumpToStep(nextIdx);
   }, [currentStepIndex, jumpToStep]);
 
   const prevStep = useCallback(() => {
-    const prevIdx = currentStepIndex <= 0 ? TOUR_STEPS.length - 1 : currentStepIndex - 1;
+    const total = stepsRef.current.length;
+    const prevIdx = currentStepIndex <= 0 ? total - 1 : currentStepIndex - 1;
     jumpToStep(prevIdx);
   }, [currentStepIndex, jumpToStep]);
 
@@ -410,7 +465,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     (pct: number) => {
       const audio = getActiveAudio();
       const clamped = Math.max(0, Math.min(1, pct));
-      const total = duration || TOUR_STEPS[currentStepIndex].track.durationSec;
+      const total = duration || stepsRef.current[currentStepIndex].track.durationSec;
       const targetTime = clamped * total;
       setCurrentTime(targetTime);
       if (audio && Number.isFinite(targetTime)) {
@@ -456,7 +511,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     };
   }, [clearTimers]);
 
-  const currentStep = TOUR_STEPS[currentStepIndex];
+  const currentStep = steps[currentStepIndex] ?? steps[0];
   const currentProject = currentStep.kind === 'project' ? currentStep.project : null;
   const effectiveDuration = duration || currentStep.track.durationSec;
   const progress =
@@ -469,6 +524,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     () => ({
       isActive,
       phase,
+      steps,
       currentStepIndex,
       currentStep,
       currentProject,
@@ -496,6 +552,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     [
       isActive,
       phase,
+      steps,
       currentStepIndex,
       currentStep,
       currentProject,

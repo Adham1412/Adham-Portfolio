@@ -242,7 +242,7 @@ export const ru: TranslationDictionary = {
   },
   tour: {
     agentButtonLabel: 'AI Обзор',
-    agentAriaLabel: 'Запустить голосовой рассказ обо мне и проектах на узбекском',
+    agentAriaLabel: 'Запустить голосовой рассказ обо мне и проектах на русском',
     activeBadge: 'AI Обзор',
     movingTo: 'Переход к разделу',
     introBadge: 'Знакомство',
@@ -263,7 +263,7 @@ export const ru: TranslationDictionary = {
     closeTour: 'Закрыть гид',
     switchProjectHint: 'Перейти к разделу или проекту',
     toggleSubtitles: 'Включить или скрыть субтитры',
-    liveExplanation: 'Субтитры (UZ)',
+    liveExplanation: 'Субтитры (RU)',
     introJumpLabel: 'Обо мне',
     closingBadge: 'Вне кода и Контакты',
     closingTitle: 'Официальные платформы и соцсети',

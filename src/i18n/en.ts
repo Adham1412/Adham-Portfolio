@@ -242,7 +242,7 @@ export const en: TranslationDictionary = {
   },
   tour: {
     agentButtonLabel: 'AI Explain',
-    agentAriaLabel: 'Start Uzbek voice intro and project explanation',
+    agentAriaLabel: 'Start English voice intro and project tour',
     activeBadge: 'AI Explain',
     movingTo: 'Navigating to',
     introBadge: 'Introduction',
@@ -263,7 +263,7 @@ export const en: TranslationDictionary = {
     closeTour: 'Close guide',
     switchProjectHint: 'Jump to section or project',
     toggleSubtitles: 'Toggle live subtitles',
-    liveExplanation: 'Live captions (UZ)',
+    liveExplanation: 'Live captions (EN)',
     introJumpLabel: 'About me',
     closingBadge: 'Beyond Code & Contact',
     closingTitle: 'Official Platforms & Social Channels',

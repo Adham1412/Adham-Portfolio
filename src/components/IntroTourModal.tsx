@@ -3,7 +3,6 @@ import { createPortal } from 'react-dom';
 import { ArrowRight, ExternalLink, Send, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PERSONAL_CONFIG } from '../data/personal';
-import { INTRO_VOICE_AUDIO } from '../data/projectTourAudio';
 import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 import { LiveSubtitleText } from './LiveSubtitleText';
@@ -50,25 +49,26 @@ export function IntroTourModal() {
     }
   }, [isOpen, tour.stage, tour.showSubtitles]);
 
+  const track =
+    tour.currentStep.kind === 'intro' ? tour.currentStep.track : tour.steps[0].track;
+
   const totalHighlights = t.about.capabilities.length + t.about.helpItems.length;
   let activeHighlightIdx = -1;
   if (isOpen && tour.stage === 'details' && totalHighlights > 0) {
-    const start = INTRO_VOICE_AUDIO.stageTiming.detailsStart;
-    const span = Math.max(1, INTRO_VOICE_AUDIO.stageTiming.linksStart - start);
+    const start = track.stageTiming.detailsStart;
+    const span = Math.max(1, track.stageTiming.linksStart - start);
     const ratio = Math.max(0, Math.min(0.999, (tour.currentTime - start) / span));
     activeHighlightIdx = Math.floor(ratio * totalHighlights);
   }
 
   const nextCue = useMemo(() => {
     if (!tour.activeCue) return null;
-    const idx = INTRO_VOICE_AUDIO.cues.findIndex(
-      (c) => c.startSec === tour.activeCue?.startSec
-    );
-    if (idx >= 0 && idx + 1 < INTRO_VOICE_AUDIO.cues.length) {
-      return INTRO_VOICE_AUDIO.cues[idx + 1];
+    const idx = track.cues.findIndex((c) => c.startSec === tour.activeCue?.startSec);
+    if (idx >= 0 && idx + 1 < track.cues.length) {
+      return track.cues[idx + 1];
     }
     return null;
-  }, [tour.activeCue]);
+  }, [track.cues, tour.activeCue]);
 
   const stageLabelMap: Record<TourStage, string> = {
     media: t.tour.introStageIdentity,

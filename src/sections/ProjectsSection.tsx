@@ -19,6 +19,7 @@ export function ProjectsSection() {
   const [selectedProject, setSelectedProject] = useState<ProjectItem | null>(null);
   const [activeSlide, setActiveSlide] = useState(0);
   const carouselRef = useRef<HTMLDivElement>(null);
+  const carouselRafRef = useRef<number>(0);
   const desktopCardRefs = useRef<Partial<Record<ProjectId, HTMLElement | null>>>({});
   const mobileCardRefs = useRef<Partial<Record<ProjectId, HTMLElement | null>>>({});
 
@@ -112,13 +113,26 @@ export function ProjectsSection() {
     }
   };
 
+  useEffect(() => {
+    return () => {
+      if (carouselRafRef.current) {
+        window.cancelAnimationFrame(carouselRafRef.current);
+      }
+    };
+  }, []);
+
   const handleCarouselScroll = () => {
-    const el = carouselRef.current;
-    if (!el) return;
-    const firstCard = el.firstElementChild as HTMLElement | null;
-    const step = firstCard ? firstCard.offsetWidth + 12 : 260;
-    const idx = Math.round(el.scrollLeft / step);
-    setActiveSlide(Math.max(0, Math.min(filteredProjects.length - 1, idx)));
+    if (carouselRafRef.current) return;
+    carouselRafRef.current = window.requestAnimationFrame(() => {
+      carouselRafRef.current = 0;
+      const el = carouselRef.current;
+      if (!el) return;
+      const firstCard = el.firstElementChild as HTMLElement | null;
+      const step = firstCard ? firstCard.offsetWidth + 12 : 260;
+      const idx = Math.round(el.scrollLeft / step);
+      const clamped = Math.max(0, Math.min(filteredProjects.length - 1, idx));
+      setActiveSlide((prev) => (prev === clamped ? prev : clamped));
+    });
   };
 
   const scrollMobileBy = (direction: -1 | 1) => {
@@ -204,7 +218,7 @@ export function ProjectsSection() {
                 ref={(el) => {
                   mobileCardRefs.current[project.id] = el;
                 }}
-                className={`w-[78vw] max-w-[276px] shrink-0 snap-start flex flex-col justify-between rounded-xl border bg-[var(--bg-surface)] p-3.5 space-y-3 transition-all duration-300 ${
+                className={`w-[78vw] max-w-[276px] shrink-0 snap-start flex flex-col justify-between rounded-xl border bg-[var(--bg-surface)] p-3.5 space-y-3 transition-[border-color,box-shadow] duration-200 ${
                   isTourTargeted
                     ? 'border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_24px_rgba(157,144,255,0.28)]'
                     : 'border-[var(--border-hairline)]'
@@ -356,7 +370,7 @@ export function ProjectsSection() {
                 ease: [0.16, 1, 0.3, 1],
               }}
               whileHover={{ y: -2 }}
-              className={`group flex flex-col justify-between rounded-2xl border bg-[var(--bg-surface)] p-6 transition-all duration-200 shadow-xs dark:shadow-none ${
+              className={`group flex flex-col justify-between rounded-2xl border bg-[var(--bg-surface)] p-6 transition-[border-color,box-shadow] duration-200 shadow-xs dark:shadow-none ${
                 isTourTargeted
                   ? 'border-[var(--accent)] ring-2 ring-[var(--accent)] shadow-[0_0_30px_rgba(157,144,255,0.28)]'
                   : 'border-[var(--border-hairline)] hover:border-[var(--border-strong)]'

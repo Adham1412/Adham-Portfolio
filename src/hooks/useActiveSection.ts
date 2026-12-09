@@ -8,14 +8,16 @@ export function useActiveSection(): NavSectionId {
   const [active, setActive] = useState<NavSectionId>('home');
 
   useEffect(() => {
-    const handleScroll = () => {
+    let rafId = 0;
+
+    const updateActive = () => {
+      rafId = 0;
       const scrollY = window.scrollY;
       const windowHeight = window.innerHeight;
       const docHeight = document.documentElement.scrollHeight;
 
-      // If near the bottom of the page, activate contact
       if (scrollY + windowHeight >= docHeight - 80) {
-        setActive('contact');
+        setActive((prev) => (prev === 'contact' ? prev : 'contact'));
         return;
       }
 
@@ -25,18 +27,25 @@ export function useActiveSection(): NavSectionId {
       for (const id of SECTION_IDS) {
         const el = document.getElementById(id);
         if (!el) continue;
-        const top = el.offsetTop - offset;
-        if (scrollY >= top) {
+        if (el.getBoundingClientRect().top <= offset) {
           current = id;
         }
       }
 
-      setActive(current);
+      setActive((prev) => (prev === current ? prev : current));
     };
 
-    handleScroll();
+    const handleScroll = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(updateActive);
+    };
+
+    updateActive();
     window.addEventListener('scroll', handleScroll, { passive: true });
-    return () => window.removeEventListener('scroll', handleScroll);
+    return () => {
+      if (rafId !== 0) window.cancelAnimationFrame(rafId);
+      window.removeEventListener('scroll', handleScroll);
+    };
   }, []);
 
   return active;

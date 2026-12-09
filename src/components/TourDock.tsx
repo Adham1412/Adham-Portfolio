@@ -1,5 +1,4 @@
 import { AudioLines, Captions, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
-import { TOUR_STEPS } from '../data/projectTourAudio';
 import { useProjectTour } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 
@@ -115,7 +114,7 @@ export function TourDock({ stepBadge, stageLabel }: TourDockProps) {
         aria-label={t.tour.switchProjectHint}
         className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5"
       >
-        {TOUR_STEPS.map((step, idx) => {
+        {tour.steps.map((step, idx) => {
           const isCurrent = idx === tour.currentStepIndex;
           const label =
             step.kind === 'intro'
