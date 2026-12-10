@@ -13,7 +13,7 @@ export function AboutSection() {
     if (tour.phase === 'traveling' && tour.currentStep.kind === 'intro' && sectionRef.current) {
       const isDesktop = window.matchMedia('(min-width: 768px)').matches;
       sectionRef.current.scrollIntoView({
-        behavior: isDesktop ? 'smooth' : 'auto',
+        behavior: isDesktop ? 'smooth' : 'instant',
         block: 'center',
       });
     }

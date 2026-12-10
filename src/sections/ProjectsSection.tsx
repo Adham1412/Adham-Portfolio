@@ -64,13 +64,13 @@ export function ProjectsSection() {
           document.getElementById('projects')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }
       } else {
-        document.getElementById('projects')?.scrollIntoView({ behavior: 'auto', block: 'start' });
+        document.getElementById('projects')?.scrollIntoView({ behavior: 'instant', block: 'start' });
         const mobileCard = mobileCardRefs.current[project.id];
         if (mobileCard && carouselRef.current) {
           const container = carouselRef.current;
           const targetLeft =
             mobileCard.offsetLeft - Math.max(0, (container.clientWidth - mobileCard.offsetWidth) / 2);
-          container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'auto' });
+          container.scrollTo({ left: Math.max(0, targetLeft), behavior: 'instant' });
           if (idx >= 0) setActiveSlide(idx);
         }
       }

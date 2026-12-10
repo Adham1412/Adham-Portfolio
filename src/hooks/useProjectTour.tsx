@@ -208,12 +208,21 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
         }
       };
 
-      audio.oncanplaythrough = () => {
+      audio.onplay = () => {
         if (sessionSeqRef.current !== seq) return;
-        const nextStep = stepsRef.current[safeIndex + 1];
-        if (nextStep) {
-          prefetchAudioUrl(nextStep.track.audioUrl);
+        setIsPlaying(true);
+      };
+
+      audio.onpause = () => {
+        if (sessionSeqRef.current !== seq) return;
+        if (!audio.ended) {
+          setIsPlaying(false);
         }
+      };
+
+      audio.onerror = () => {
+        if (sessionSeqRef.current !== seq) return;
+        setIsPlaying(false);
       };
 
       audio.ontimeupdate = () => {
@@ -270,14 +279,25 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
         audio.onended = null;
         audio.ontimeupdate = null;
         audio.onloadedmetadata = null;
-        audio.oncanplaythrough = null;
+        audio.onplay = null;
+        audio.onpause = null;
+        audio.onerror = null;
 
-        audio.src = track.audioUrl;
+        const isSameUrl = Boolean(audio.getAttribute('src') === track.audioUrl);
+        if (!isSameUrl) {
+          audio.src = track.audioUrl;
+        } else {
+          try {
+            audio.currentTime = 0;
+          } catch {
+            audio.src = track.audioUrl;
+          }
+        }
         audio.volume = 1;
         attachAudioListeners(audio, safeIndex, step, seq);
 
         try {
-          // Call play() synchronously inside the tap handler so iPhone/Safari unlocks immediately with zero double-play glitches
+          // Call play() synchronously inside the tap handler so iOS Safari & Android Chrome unlock cleanly
           const playPromise = audio.play();
           setIsPlaying(true);
           if (playPromise) {
@@ -290,6 +310,12 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
         } catch {
           setIsPlaying(false);
         }
+      }
+
+      // Immediately warm the next track in HTTP cache so auto-advance has zero gap on cellular connections
+      const upcomingStep = currentSteps[safeIndex + 1];
+      if (upcomingStep) {
+        prefetchAudioUrl(upcomingStep.track.audioUrl);
       }
 
       // Open modal swiftly (~160ms) so there is zero sluggish freeze while transitioning
@@ -395,7 +421,9 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       audio.onended = null;
       audio.ontimeupdate = null;
       audio.onloadedmetadata = null;
-      audio.oncanplaythrough = null;
+      audio.onplay = null;
+      audio.onpause = null;
+      audio.onerror = null;
       audio.pause();
       try {
         audio.currentTime = 0;
@@ -465,6 +493,17 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     timerId = window.setTimeout(tick, 68);
     return () => window.clearTimeout(timerId);
   }, [getAudio, isPlaying, phase, currentStepIndex, syncDiscreteStateForTime]);
+
+  // Pre-allocate audio element & warm-cache the first track gently after page load for zero-delay tap response on mobile networks
+  useEffect(() => {
+    getAudio();
+    const introUrl = steps[0]?.track.audioUrl;
+    if (!introUrl) return;
+    const warmTimer = window.setTimeout(() => {
+      prefetchAudioUrl(introUrl);
+    }, 900);
+    return () => window.clearTimeout(warmTimer);
+  }, [getAudio, steps]);
 
   useEffect(() => {
     return () => {

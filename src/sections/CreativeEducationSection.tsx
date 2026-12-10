@@ -14,7 +14,7 @@ export function CreativeEducationSection() {
     if (tour.phase === 'traveling' && tour.currentStep.kind === 'closing') {
       const isDesktop = window.matchMedia('(min-width: 768px)').matches;
       sectionRef.current?.scrollIntoView({
-        behavior: isDesktop ? 'smooth' : 'auto',
+        behavior: isDesktop ? 'smooth' : 'instant',
         block: 'start',
       });
     }
