@@ -16,14 +16,14 @@ export function ProjectTourAgent() {
 
   return (
     <div className="fixed right-4 bottom-[70px] md:bottom-6 md:right-6 z-40 pointer-events-none">
-      <AnimatePresence mode="wait">
+      <AnimatePresence>
         {phase === 'idle' && (
           <motion.div
             key="agent-idle"
-            initial={{ opacity: 0, scale: 0.85, y: 12 }}
+            initial={{ opacity: 0, scale: 0.9, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.85, y: 12 }}
-            transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, scale: 0.9, y: 8 }}
+            transition={{ duration: 0.14, ease: [0.16, 1, 0.3, 1] }}
             className="pointer-events-auto relative flex items-center"
           >
             {/* Outer subtle breathing halo */}

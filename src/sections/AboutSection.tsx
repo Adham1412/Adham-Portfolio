@@ -11,7 +11,11 @@ export function AboutSection() {
 
   useEffect(() => {
     if (tour.phase === 'traveling' && tour.currentStep.kind === 'intro' && sectionRef.current) {
-      sectionRef.current.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      const isDesktop = window.matchMedia('(min-width: 768px)').matches;
+      sectionRef.current.scrollIntoView({
+        behavior: isDesktop ? 'smooth' : 'auto',
+        block: 'center',
+      });
     }
   }, [tour.phase, tour.currentStep.kind]);
 

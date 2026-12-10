@@ -12,7 +12,11 @@ export function CreativeEducationSection() {
 
   useEffect(() => {
     if (tour.phase === 'traveling' && tour.currentStep.kind === 'closing') {
-      sectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const isDesktop = window.matchMedia('(min-width: 768px)').matches;
+      sectionRef.current?.scrollIntoView({
+        behavior: isDesktop ? 'smooth' : 'auto',
+        block: 'start',
+      });
     }
   }, [tour.phase, tour.currentStep]);
 

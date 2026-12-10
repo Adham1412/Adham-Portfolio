@@ -20,9 +20,11 @@ import { useI18n } from '../i18n';
 export type TourPhase = 'idle' | 'traveling' | 'presenting';
 export type TourStage = 'media' | 'overview' | 'details' | 'links';
 
-// Tiny silent 8-bit PCM WAV data URI used once on first user click to unlock a secondary audio deck on mobile browsers
-const SILENT_UNLOCK_WAV =
-  'data:audio/wav;base64,UklGRigAAABXQVZFZm10IBIAAAABAAEARKwAAIhYAQACABAAAABkYXRhAgAAAAEA';
+export interface ProjectTourClockValue {
+  currentTime: number;
+  duration: number;
+  progress: number;
+}
 
 interface ProjectTourContextValue {
   isActive: boolean;
@@ -35,11 +37,10 @@ interface ProjectTourContextValue {
   isClosingHighlighted: boolean;
   activeHighlightProjectId: ProjectId | null;
   isPlaying: boolean;
-  currentTime: number;
   duration: number;
-  progress: number;
   stage: TourStage;
   activeCue: SubtitleCue | null;
+  forcedSlideIndex: number | undefined;
   showSubtitles: boolean;
   toggleSubtitles: () => void;
   startTour: (startStepIndex?: number) => void;
@@ -51,9 +52,12 @@ interface ProjectTourContextValue {
   stopTour: () => void;
   seekToProgress: (pct: number) => void;
   registerNavigateHandler: (handler: (step: TourStep) => void) => () => void;
+  subscribeClock: (listener: (time: number) => void) => () => void;
+  getCurrentTimeSnapshot: () => number;
 }
 
 const ProjectTourContext = createContext<ProjectTourContextValue | null>(null);
+const ProjectTourClockContext = createContext<ProjectTourClockValue | null>(null);
 
 function computeStage(currentTime: number, track: ProjectVoiceAudio): TourStage {
   const { overviewStart, detailsStart, linksStart } = track.stageTiming;
@@ -63,17 +67,50 @@ function computeStage(currentTime: number, track: ProjectVoiceAudio): TourStage 
   return 'media';
 }
 
-function findActiveCue(currentTime: number, cues: SubtitleCue[]): SubtitleCue | null {
-  if (cues.length === 0) return null;
-  let active: SubtitleCue = cues[0];
+function findActiveCueIndex(currentTime: number, cues: SubtitleCue[]): number {
+  if (cues.length === 0) return -1;
+  let activeIdx = 0;
   for (let i = 0; i < cues.length; i++) {
     if (currentTime >= cues[i].startSec - 0.06) {
-      active = cues[i];
+      activeIdx = i;
     } else {
       break;
     }
   }
-  return active;
+  return activeIdx;
+}
+
+function computeSlideIndex(
+  currentTime: number,
+  step: TourStep
+): number | undefined {
+  if (step.kind !== 'project') return undefined;
+  const screenshotCount =
+    step.project.screenshots?.length ?? (step.project.screenshotUrl ? 1 : 0);
+  const times = step.track.stageTiming.slideCueTimes;
+  if (screenshotCount <= 1 || !times) return undefined;
+
+  let slideIdx = 0;
+  for (let i = 0; i < times.length; i++) {
+    if (currentTime >= times[i]) {
+      slideIdx = i;
+    }
+  }
+  return Math.min(screenshotCount - 1, slideIdx);
+}
+
+const prefetchedAudioUrls = new Set<string>();
+
+function prefetchAudioUrl(url: string) {
+  if (typeof window === 'undefined' || prefetchedAudioUrls.has(url)) return;
+  prefetchedAudioUrls.add(url);
+  try {
+    void fetch(url, { credentials: 'same-origin' }).catch(() => {
+      prefetchedAudioUrls.delete(url);
+    });
+  } catch {
+    prefetchedAudioUrls.delete(url);
+  }
 }
 
 export function ProjectTourProvider({ children }: { children: ReactNode }) {
@@ -83,8 +120,13 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
   const [phase, setPhase] = useState<TourPhase>('idle');
   const [currentStepIndex, setCurrentStepIndex] = useState(0);
   const [isPlaying, setIsPlaying] = useState(false);
-  const [currentTime, setCurrentTime] = useState(0);
   const [duration, setDuration] = useState(steps[0].track.durationSec);
+  const [stage, setStage] = useState<TourStage>('media');
+  const [activeCueIdx, setActiveCueIdx] = useState<number>(0);
+  const [forcedSlideIndex, setForcedSlideIndex] = useState<number | undefined>(() =>
+    computeSlideIndex(0, steps[0])
+  );
+  const [clockTime, setClockTime] = useState(0);
   const [showSubtitles, setShowSubtitles] = useState(true);
 
   const stepsRef = useRef(steps);
@@ -96,276 +138,172 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
   const isPlayingRef = useRef(isPlaying);
   isPlayingRef.current = isPlaying;
 
-  const deckARef = useRef<HTMLAudioElement | null>(null);
-  const deckBRef = useRef<HTMLAudioElement | null>(null);
-  const activeDeckKeyRef = useRef<'A' | 'B'>('A');
-  const fadeRafRef = useRef<number | null>(null);
-  const fadeInRafRef = useRef<number | null>(null);
-  const travelTimerRef = useRef<number | null>(null);
-  const audioStartTimerRef = useRef<number | null>(null);
-  const sessionSeqRef = useRef(0);
-  const unlockedRef = useRef(false);
-  const navigateHandlersRef = useRef<Set<(step: TourStep) => void>>(new Set());
+  // Discrete tracking refs so background sections & modals NEVER re-render on time ticks unless a stage/cue/slide actually changes
+  const stageRef = useRef<TourStage>(stage);
+  const cueIdxRef = useRef<number>(activeCueIdx);
+  const slideIdxRef = useRef<number | undefined>(forcedSlideIndex);
+  const currentTimeRef = useRef(0);
+  const durationRef = useRef(duration);
+  durationRef.current = duration;
 
-  const getDecks = useCallback(() => {
-    if (typeof window === 'undefined') return { a: null, b: null };
-    if (!deckARef.current) {
-      deckARef.current = new Audio();
-      deckARef.current.preload = 'auto';
+  // Single reused HTMLAudioElement guarantees iOS Safari preserves gesture unlock across tracks without dual-decoder stutter
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const travelTimerRef = useRef<number | null>(null);
+  const sessionSeqRef = useRef(0);
+  const navigateHandlersRef = useRef<Set<(step: TourStep) => void>>(new Set());
+  const clockListenersRef = useRef<Set<(time: number) => void>>(new Set());
+
+  const getAudio = useCallback(() => {
+    if (typeof window === 'undefined') return null;
+    if (!audioRef.current) {
+      const audio = new Audio();
+      audio.preload = 'auto';
+      audio.setAttribute('playsinline', '');
+      audio.setAttribute('webkit-playsinline', '');
+      audioRef.current = audio;
     }
-    if (!deckBRef.current) {
-      deckBRef.current = new Audio();
-      deckBRef.current.preload = 'auto';
-    }
-    return { a: deckARef.current, b: deckBRef.current };
+    return audioRef.current;
   }, []);
 
-  const getActiveAudio = useCallback(() => {
-    const { a, b } = getDecks();
-    return activeDeckKeyRef.current === 'A' ? a : b;
-  }, [getDecks]);
-
-  const clearTimers = useCallback(() => {
+  const clearTravelTimer = useCallback(() => {
     if (travelTimerRef.current !== null) {
       window.clearTimeout(travelTimerRef.current);
       travelTimerRef.current = null;
     }
-    if (audioStartTimerRef.current !== null) {
-      window.clearTimeout(audioStartTimerRef.current);
-      audioStartTimerRef.current = null;
-    }
-    if (fadeRafRef.current !== null) {
-      window.cancelAnimationFrame(fadeRafRef.current);
-      fadeRafRef.current = null;
-    }
-    if (fadeInRafRef.current !== null) {
-      window.cancelAnimationFrame(fadeInRafRef.current);
-      fadeInRafRef.current = null;
-    }
   }, []);
 
-  const fadeOutElement = useCallback((el: HTMLAudioElement | null, durationMs = 250) => {
-    if (!el) return;
-    if (fadeRafRef.current !== null) {
-      window.cancelAnimationFrame(fadeRafRef.current);
-      fadeRafRef.current = null;
+  const syncDiscreteStateForTime = useCallback((time: number, step: TourStep) => {
+    currentTimeRef.current = time;
+
+    const nextStage = computeStage(time, step.track);
+    if (nextStage !== stageRef.current) {
+      stageRef.current = nextStage;
+      setStage(nextStage);
     }
 
-    el.onended = null;
-    el.ontimeupdate = null;
-    el.onloadedmetadata = null;
-
-    if (el.paused || el.volume <= 0.01) {
-      el.pause();
-      el.volume = 1;
-      return;
+    const nextCueIdx = findActiveCueIndex(time, step.track.cues);
+    if (nextCueIdx !== cueIdxRef.current) {
+      cueIdxRef.current = nextCueIdx;
+      setActiveCueIdx(nextCueIdx);
     }
 
-    const startVol = el.volume;
-    const startTime = performance.now();
+    const nextSlideIdx = computeSlideIndex(time, step);
+    if (nextSlideIdx !== slideIdxRef.current) {
+      slideIdxRef.current = nextSlideIdx;
+      setForcedSlideIndex(nextSlideIdx);
+    }
 
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / durationMs);
-      const eased = 1 - Math.pow(1 - t, 2);
-      try {
-        el.volume = Math.max(0, startVol * (1 - eased));
-      } catch {
-        // Ignore read-only volume environments
-      }
-      if (t < 1 && !el.paused) {
-        fadeRafRef.current = window.requestAnimationFrame(step);
-      } else {
-        fadeRafRef.current = null;
-        el.pause();
-        try {
-          el.volume = 1;
-        } catch {
-          // Ignore
-        }
-      }
-    };
-
-    fadeRafRef.current = window.requestAnimationFrame(step);
+    clockListenersRef.current.forEach((listener) => listener(time));
   }, []);
 
-  const fadeInElement = useCallback((el: HTMLAudioElement, durationMs = 130) => {
-    if (fadeInRafRef.current !== null) {
-      window.cancelAnimationFrame(fadeInRafRef.current);
-      fadeInRafRef.current = null;
-    }
-
-    const startTime = performance.now();
-    try {
-      el.volume = 0;
-    } catch {
-      return;
-    }
-
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / durationMs);
-      try {
-        el.volume = Math.min(1, t);
-      } catch {
-        // Ignore
-      }
-      if (t < 1 && !el.paused) {
-        fadeInRafRef.current = window.requestAnimationFrame(step);
-      } else {
-        fadeInRafRef.current = null;
-      }
-    };
-
-    fadeInRafRef.current = window.requestAnimationFrame(step);
-  }, []);
-
-  const unlockSecondaryDeckOnce = useCallback(() => {
-    if (unlockedRef.current) return;
-    unlockedRef.current = true;
-    const { b } = getDecks();
-    if (!b) return;
-    try {
-      b.src = SILENT_UNLOCK_WAV;
-      b.volume = 0;
-      const p = b.play();
-      if (p) {
-        void p
-          .then(() => {
-            b.pause();
-            b.currentTime = 0;
-            b.volume = 1;
-          })
-          .catch(() => {
-            // Safe ignore
-          });
-      }
-    } catch {
-      // Safe ignore
-    }
-  }, [getDecks]);
-
-  const attachPlaybackAndStartRef = useRef<(index: number, fromUserGesture: boolean) => void>(
-    () => {}
-  );
+  const navigateAndPresentRef = useRef<(index: number, modalDelayMs: number) => void>(() => {});
 
   const attachAudioListeners = useCallback(
-    (audio: HTMLAudioElement, safeIndex: number, seq: number) => {
-      audio.ontimeupdate = () => {
-        if (sessionSeqRef.current !== seq) return;
-        setCurrentTime(audio.currentTime);
-      };
+    (audio: HTMLAudioElement, safeIndex: number, step: TourStep, seq: number) => {
       audio.onloadedmetadata = () => {
         if (sessionSeqRef.current !== seq) return;
         if (Number.isFinite(audio.duration) && audio.duration > 0) {
+          durationRef.current = audio.duration;
           setDuration(audio.duration);
         }
       };
+
+      audio.oncanplaythrough = () => {
+        if (sessionSeqRef.current !== seq) return;
+        const nextStep = stepsRef.current[safeIndex + 1];
+        if (nextStep) {
+          prefetchAudioUrl(nextStep.track.audioUrl);
+        }
+      };
+
+      audio.ontimeupdate = () => {
+        if (sessionSeqRef.current !== seq) return;
+        syncDiscreteStateForTime(audio.currentTime, step);
+      };
+
       audio.onended = () => {
         if (sessionSeqRef.current !== seq) return;
         if (safeIndex < stepsRef.current.length - 1) {
-          attachPlaybackAndStartRef.current(safeIndex + 1, false);
+          navigateAndPresentRef.current(safeIndex + 1, 140);
         } else {
           setIsPlaying(false);
-          setCurrentTime(0);
+          setClockTime(0);
+          syncDiscreteStateForTime(0, step);
           setPhase('idle');
         }
       };
     },
-    []
+    [syncDiscreteStateForTime]
   );
 
   const navigateAndPresent = useCallback(
-    (index: number, fromUserGesture: boolean, delayForFadeMs: number) => {
+    (index: number, modalDelayMs: number) => {
       const currentSteps = stepsRef.current;
       const safeIndex = Math.max(0, Math.min(currentSteps.length - 1, index));
       const step = currentSteps[safeIndex];
       const track = step.track;
       const seq = ++sessionSeqRef.current;
 
-      clearTimers();
+      clearTravelTimer();
 
-      // Smoothly and quickly fade down whatever is currently speaking
-      const currentAudio = getActiveAudio();
-      const wasSpeaking = Boolean(currentAudio && !currentAudio.paused);
-      if (currentAudio) {
-        fadeOutElement(currentAudio, 250);
-      }
-
-      // Alternate decks so the outgoing audio finishes its 250ms fade-down cleanly
-      activeDeckKeyRef.current = activeDeckKeyRef.current === 'A' ? 'B' : 'A';
-      const nextAudio = getActiveAudio();
+      const nextStage = computeStage(0, track);
+      const nextCueIdx = findActiveCueIndex(0, track.cues);
+      const nextSlideIdx = computeSlideIndex(0, step);
+      stageRef.current = nextStage;
+      cueIdxRef.current = nextCueIdx;
+      slideIdxRef.current = nextSlideIdx;
+      currentTimeRef.current = 0;
 
       setCurrentStepIndex(safeIndex);
-      setCurrentTime(0);
+      setStage(nextStage);
+      setActiveCueIdx(nextCueIdx);
+      setForcedSlideIndex(nextSlideIdx);
       setDuration(track.durationSec);
-      setIsPlaying(true);
+      setClockTime(0);
       setPhase('traveling');
 
       navigateHandlersRef.current.forEach((handler) => handler(step));
 
-      if (nextAudio) {
-        nextAudio.src = track.audioUrl;
-        nextAudio.load();
+      const audio = getAudio();
+      if (audio) {
+        audio.pause();
+        audio.onended = null;
+        audio.ontimeupdate = null;
+        audio.onloadedmetadata = null;
+        audio.oncanplaythrough = null;
 
-        if (fromUserGesture) {
-          try {
-            nextAudio.volume = 0;
-            const playPromise = nextAudio.play();
-            if (playPromise) {
-              void playPromise.catch(() => {
-                // Handled below
-              });
-            }
-          } catch {
-            // Ignore
-          }
-        }
+        audio.src = track.audioUrl;
+        audio.volume = 1;
+        attachAudioListeners(audio, safeIndex, step, seq);
 
-        const effectiveStartDelay = wasSpeaking ? Math.max(230, delayForFadeMs) : delayForFadeMs;
-
-        audioStartTimerRef.current = window.setTimeout(() => {
-          if (sessionSeqRef.current !== seq) return;
-          audioStartTimerRef.current = null;
-
-          attachAudioListeners(nextAudio, safeIndex, seq);
-
-          try {
-            nextAudio.currentTime = 0;
-            nextAudio.volume = 0;
-            void nextAudio
-              .play()
-              .then(() => {
-                if (sessionSeqRef.current !== seq) {
-                  nextAudio.pause();
-                  return;
-                }
-                setIsPlaying(true);
-                fadeInElement(nextAudio, 130);
-              })
-              .catch(() => {
+        try {
+          // Call play() synchronously inside the tap handler so iPhone/Safari unlocks immediately with zero double-play glitches
+          const playPromise = audio.play();
+          setIsPlaying(true);
+          if (playPromise) {
+            void playPromise.catch(() => {
+              if (sessionSeqRef.current === seq) {
                 setIsPlaying(false);
-              });
-          } catch {
-            setIsPlaying(false);
+              }
+            });
           }
-        }, effectiveStartDelay);
+        } catch {
+          setIsPlaying(false);
+        }
       }
 
-      const modalDelay = wasSpeaking ? 440 : 480;
+      // Open modal swiftly (~160ms) so there is zero sluggish freeze while transitioning
       travelTimerRef.current = window.setTimeout(() => {
         if (sessionSeqRef.current !== seq) return;
         travelTimerRef.current = null;
         setPhase('presenting');
-      }, modalDelay);
+      }, modalDelayMs);
     },
-    [attachAudioListeners, clearTimers, fadeInElement, fadeOutElement, getActiveAudio]
+    [attachAudioListeners, clearTravelTimer, getAudio]
   );
 
   useEffect(() => {
-    attachPlaybackAndStartRef.current = (idx: number, fromUserGesture: boolean) => {
-      navigateAndPresent(idx, fromUserGesture, fromUserGesture ? 220 : 320);
-    };
+    navigateAndPresentRef.current = navigateAndPresent;
   }, [navigateAndPresent]);
 
   const prevLangRef = useRef(lang);
@@ -382,50 +320,48 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     }
 
     if (isPlayingRef.current) {
-      navigateAndPresent(idx, true, 160);
+      navigateAndPresent(idx, 120);
     } else {
       const seq = ++sessionSeqRef.current;
-      clearTimers();
-      const activeAudio = getActiveAudio();
-      if (activeAudio) {
-        activeAudio.pause();
-        activeAudio.src = step.track.audioUrl;
-        activeAudio.load();
-        activeAudio.volume = 1;
-        attachAudioListeners(activeAudio, idx, seq);
+      clearTravelTimer();
+      const audio = getAudio();
+      if (audio) {
+        audio.pause();
+        audio.src = step.track.audioUrl;
+        audio.load();
+        audio.volume = 1;
+        attachAudioListeners(audio, idx, step, seq);
       }
-      setCurrentTime(0);
+      setClockTime(0);
+      syncDiscreteStateForTime(0, step);
       setDuration(step.track.durationSec);
     }
-  }, [lang, attachAudioListeners, clearTimers, getActiveAudio, navigateAndPresent]);
+  }, [lang, attachAudioListeners, clearTravelTimer, getAudio, navigateAndPresent, syncDiscreteStateForTime]);
 
   const startTour = useCallback(
     (startStepIndex = 0) => {
-      unlockSecondaryDeckOnce();
-      navigateAndPresent(startStepIndex, true, 160);
+      navigateAndPresent(startStepIndex, 160);
     },
-    [navigateAndPresent, unlockSecondaryDeckOnce]
+    [navigateAndPresent]
   );
 
   const jumpToStep = useCallback(
     (stepIndex: number) => {
-      unlockSecondaryDeckOnce();
-      navigateAndPresent(stepIndex, true, 240);
+      navigateAndPresent(stepIndex, 140);
     },
-    [navigateAndPresent, unlockSecondaryDeckOnce]
+    [navigateAndPresent]
   );
 
   const jumpToProject = useCallback(
     (projectIndex: number) => {
-      unlockSecondaryDeckOnce();
       // Index 0 is intro; projects begin at steps[1]
-      navigateAndPresent(projectIndex + 1, true, 240);
+      navigateAndPresent(projectIndex + 1, 140);
     },
-    [navigateAndPresent, unlockSecondaryDeckOnce]
+    [navigateAndPresent]
   );
 
   const togglePlayPause = useCallback(() => {
-    const audio = getActiveAudio();
+    const audio = getAudio();
     if (!audio) return;
 
     if (isPlaying) {
@@ -437,7 +373,7 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
         .then(() => setIsPlaying(true))
         .catch(() => setIsPlaying(false));
     }
-  }, [getActiveAudio, isPlaying]);
+  }, [getAudio, isPlaying]);
 
   const nextStep = useCallback(() => {
     const total = stepsRef.current.length;
@@ -453,26 +389,40 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
 
   const stopTour = useCallback(() => {
     sessionSeqRef.current += 1;
-    clearTimers();
-    const currentAudio = getActiveAudio();
-    fadeOutElement(currentAudio, 240);
+    clearTravelTimer();
+    const audio = getAudio();
+    if (audio) {
+      audio.onended = null;
+      audio.ontimeupdate = null;
+      audio.onloadedmetadata = null;
+      audio.oncanplaythrough = null;
+      audio.pause();
+      try {
+        audio.currentTime = 0;
+      } catch {
+        // Ignore
+      }
+    }
+    currentTimeRef.current = 0;
     setIsPlaying(false);
-    setCurrentTime(0);
+    setClockTime(0);
     setPhase('idle');
-  }, [clearTimers, fadeOutElement, getActiveAudio]);
+  }, [clearTravelTimer, getAudio]);
 
   const seekToProgress = useCallback(
     (pct: number) => {
-      const audio = getActiveAudio();
+      const audio = getAudio();
       const clamped = Math.max(0, Math.min(1, pct));
-      const total = duration || stepsRef.current[currentStepIndex].track.durationSec;
+      const step = stepsRef.current[currentStepIndex] ?? stepsRef.current[0];
+      const total = durationRef.current || step.track.durationSec;
       const targetTime = clamped * total;
-      setCurrentTime(targetTime);
+      setClockTime(targetTime);
+      syncDiscreteStateForTime(targetTime, step);
       if (audio && Number.isFinite(targetTime)) {
         audio.currentTime = targetTime;
       }
     },
-    [currentStepIndex, duration, getActiveAudio]
+    [currentStepIndex, getAudio, syncDiscreteStateForTime]
   );
 
   const registerNavigateHandler = useCallback((handler: (step: TourStep) => void) => {
@@ -482,42 +432,51 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
     };
   }, []);
 
+  const subscribeClock = useCallback((listener: (time: number) => void) => {
+    clockListenersRef.current.add(listener);
+    return () => {
+      clockListenersRef.current.delete(listener);
+    };
+  }, []);
+
+  const getCurrentTimeSnapshot = useCallback(() => currentTimeRef.current, []);
+
   const toggleSubtitles = useCallback(() => {
     setShowSubtitles((prev) => !prev);
   }, []);
 
-  // 60fps clock sync while speaking so real-time subtitles & word highlights stay frame-accurate
+  // Crisp ~15fps clock ticker that ONLY updates lightweight clock subscribers (TourDock & LiveSubtitleText),
+  // zero main-section or card re-renders while speaking
   useEffect(() => {
     if (!isPlaying || phase === 'idle') return;
-    let rafId = 0;
+    let timerId = 0;
 
     const tick = () => {
-      const audio = getActiveAudio();
+      const audio = getAudio();
+      const step = stepsRef.current[currentStepIndexRef.current] ?? stepsRef.current[0];
       if (audio && !audio.paused) {
-        setCurrentTime(audio.currentTime);
+        const t = audio.currentTime;
+        setClockTime(t);
+        syncDiscreteStateForTime(t, step);
       }
-      rafId = window.requestAnimationFrame(tick);
+      timerId = window.setTimeout(tick, 68);
     };
 
-    rafId = window.requestAnimationFrame(tick);
-    return () => window.cancelAnimationFrame(rafId);
-  }, [getActiveAudio, isPlaying, phase, currentStepIndex]);
+    timerId = window.setTimeout(tick, 68);
+    return () => window.clearTimeout(timerId);
+  }, [getAudio, isPlaying, phase, currentStepIndex, syncDiscreteStateForTime]);
 
   useEffect(() => {
     return () => {
-      clearTimers();
-      deckARef.current?.pause();
-      deckBRef.current?.pause();
+      clearTravelTimer();
+      audioRef.current?.pause();
     };
-  }, [clearTimers]);
+  }, [clearTravelTimer]);
 
   const currentStep = steps[currentStepIndex] ?? steps[0];
   const currentProject = currentStep.kind === 'project' ? currentStep.project : null;
   const effectiveDuration = duration || currentStep.track.durationSec;
-  const progress =
-    effectiveDuration > 0 ? Math.min(1, Math.max(0, currentTime / effectiveDuration)) : 0;
-  const stage = computeStage(currentTime, currentStep.track);
-  const activeCue = findActiveCue(currentTime, currentStep.track.cues);
+  const activeCue = currentStep.track.cues[activeCueIdx] ?? currentStep.track.cues[0] ?? null;
   const isActive = phase !== 'idle';
 
   const value = useMemo<ProjectTourContextValue>(
@@ -532,11 +491,10 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       isClosingHighlighted: isActive && currentStep.kind === 'closing',
       activeHighlightProjectId: isActive && currentProject ? currentProject.id : null,
       isPlaying,
-      currentTime,
       duration: effectiveDuration,
-      progress,
       stage,
       activeCue,
+      forcedSlideIndex,
       showSubtitles,
       toggleSubtitles,
       startTour,
@@ -548,6 +506,8 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       stopTour,
       seekToProgress,
       registerNavigateHandler,
+      subscribeClock,
+      getCurrentTimeSnapshot,
     }),
     [
       isActive,
@@ -557,11 +517,10 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       currentStep,
       currentProject,
       isPlaying,
-      currentTime,
       effectiveDuration,
-      progress,
       stage,
       activeCue,
+      forcedSlideIndex,
       showSubtitles,
       toggleSubtitles,
       startTour,
@@ -573,10 +532,28 @@ export function ProjectTourProvider({ children }: { children: ReactNode }) {
       stopTour,
       seekToProgress,
       registerNavigateHandler,
+      subscribeClock,
+      getCurrentTimeSnapshot,
     ]
   );
 
-  return <ProjectTourContext.Provider value={value}>{children}</ProjectTourContext.Provider>;
+  const clockValue = useMemo<ProjectTourClockValue>(
+    () => ({
+      currentTime: clockTime,
+      duration: effectiveDuration,
+      progress:
+        effectiveDuration > 0 ? Math.min(1, Math.max(0, clockTime / effectiveDuration)) : 0,
+    }),
+    [clockTime, effectiveDuration]
+  );
+
+  return (
+    <ProjectTourContext.Provider value={value}>
+      <ProjectTourClockContext.Provider value={clockValue}>
+        {children}
+      </ProjectTourClockContext.Provider>
+    </ProjectTourContext.Provider>
+  );
 }
 
 export function useProjectTour(): ProjectTourContextValue {
@@ -585,4 +562,49 @@ export function useProjectTour(): ProjectTourContextValue {
     throw new Error('useProjectTour must be used inside ProjectTourProvider');
   }
   return ctx;
+}
+
+export function useProjectTourClock(): ProjectTourClockValue {
+  const ctx = useContext(ProjectTourClockContext);
+  if (!ctx) {
+    throw new Error('useProjectTourClock must be used inside ProjectTourProvider');
+  }
+  return ctx;
+}
+
+/**
+ * Returns the active item index within a timed highlight list, updating React state
+ * ONLY when the discrete integer index actually changes.
+ */
+export function useTourDetailCursor(
+  enabled: boolean,
+  startSec: number,
+  endSec: number,
+  itemCount: number
+): number {
+  const { subscribeClock, getCurrentTimeSnapshot } = useProjectTour();
+
+  const computeIdx = useCallback(
+    (time: number) => {
+      if (!enabled || itemCount <= 0) return -1;
+      const span = Math.max(1, endSec - startSec);
+      const ratio = Math.max(0, Math.min(0.999, (time - startSec) / span));
+      return Math.floor(ratio * itemCount);
+    },
+    [enabled, startSec, endSec, itemCount]
+  );
+
+  const [activeIdx, setActiveIdx] = useState(() => computeIdx(getCurrentTimeSnapshot()));
+
+  useEffect(() => {
+    setActiveIdx(computeIdx(getCurrentTimeSnapshot()));
+    if (!enabled || itemCount <= 0) return;
+
+    return subscribeClock((time) => {
+      const next = computeIdx(time);
+      setActiveIdx((prev) => (prev === next ? prev : next));
+    });
+  }, [enabled, itemCount, computeIdx, getCurrentTimeSnapshot, subscribeClock]);
+
+  return activeIdx;
 }

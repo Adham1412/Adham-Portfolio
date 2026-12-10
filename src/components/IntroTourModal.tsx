@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowRight, ExternalLink, Send, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { PERSONAL_CONFIG } from '../data/personal';
-import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
+import { useProjectTour, useTourDetailCursor, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 import { LiveSubtitleText } from './LiveSubtitleText';
 import { TourDock } from './TourDock';
@@ -53,13 +53,12 @@ export function IntroTourModal() {
     tour.currentStep.kind === 'intro' ? tour.currentStep.track : tour.steps[0].track;
 
   const totalHighlights = t.about.capabilities.length + t.about.helpItems.length;
-  let activeHighlightIdx = -1;
-  if (isOpen && tour.stage === 'details' && totalHighlights > 0) {
-    const start = track.stageTiming.detailsStart;
-    const span = Math.max(1, track.stageTiming.linksStart - start);
-    const ratio = Math.max(0, Math.min(0.999, (tour.currentTime - start) / span));
-    activeHighlightIdx = Math.floor(ratio * totalHighlights);
-  }
+  const activeHighlightIdx = useTourDetailCursor(
+    isOpen && tour.stage === 'details',
+    track.stageTiming.detailsStart,
+    track.stageTiming.linksStart,
+    totalHighlights
+  );
 
   const nextCue = useMemo(() => {
     if (!tour.activeCue) return null;
@@ -86,18 +85,18 @@ export function IntroTourModal() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-6"
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/72 sm:bg-black/60 sm:backdrop-blur-sm p-0 sm:p-6"
           onClick={tour.stopTour}
           role="dialog"
           aria-modal="true"
           aria-labelledby="intro-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0, y: 20, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 16, scale: 0.985 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
           >
@@ -160,7 +159,6 @@ export function IntroTourModal() {
                   cueKeyPrefix="intro"
                   activeCue={tour.activeCue}
                   nextCue={nextCue}
-                  currentTime={tour.currentTime}
                 />
               </div>
             )}

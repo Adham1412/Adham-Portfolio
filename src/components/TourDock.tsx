@@ -1,5 +1,5 @@
 import { AudioLines, Captions, Pause, Play, SkipBack, SkipForward } from 'lucide-react';
-import { useProjectTour } from '../hooks/useProjectTour';
+import { useProjectTour, useProjectTourClock } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 
 function formatSec(sec: number): string {
@@ -16,19 +16,20 @@ interface TourDockProps {
 export function TourDock({ stepBadge, stageLabel }: TourDockProps) {
   const { t } = useI18n();
   const tour = useProjectTour();
+  const clock = useProjectTourClock();
 
   return (
     <div className="shrink-0 border-t border-[var(--border-hairline)] bg-[var(--bg-elevated)] px-4 py-3 sm:px-6 sm:py-3.5 space-y-2.5">
       {/* Interactive Scrubber */}
       <div className="flex items-center gap-2">
         <span className="font-mono-code text-[10px] sm:text-[11px] tabular-nums text-[var(--text-muted)] w-9 shrink-0">
-          {formatSec(tour.currentTime)}
+          {formatSec(clock.currentTime)}
         </span>
         <div className="relative flex-1 flex items-center h-4">
           <div className="w-full h-1.5 rounded-full bg-[var(--border-hairline)] overflow-hidden pointer-events-none">
             <div
-              className="h-full bg-[var(--accent)] transition-[width] duration-75"
-              style={{ width: `${tour.progress * 100}%` }}
+              className="h-full bg-[var(--accent)]"
+              style={{ width: `${clock.progress * 100}%` }}
             />
           </div>
           <input
@@ -36,14 +37,14 @@ export function TourDock({ stepBadge, stageLabel }: TourDockProps) {
             min={0}
             max={1}
             step={0.002}
-            value={tour.progress}
+            value={clock.progress}
             onChange={(e) => tour.seekToProgress(Number(e.target.value))}
             aria-label={t.tour.activeBadge}
             className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
           />
         </div>
         <span className="font-mono-code text-[10px] sm:text-[11px] tabular-nums text-[var(--text-muted)] w-9 text-right shrink-0">
-          {formatSec(tour.duration)}
+          {formatSec(clock.duration)}
         </span>
       </div>
 

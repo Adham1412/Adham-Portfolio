@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ArrowUpRight, Link2, ShieldCheck, UserPlus, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { BEYOND_CODE_LINKS, PERSONAL_CONFIG } from '../data/personal';
-import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
+import { useProjectTour, useTourDetailCursor, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 import { LiveSubtitleText } from './LiveSubtitleText';
 import {
@@ -89,13 +89,12 @@ export function ClosingTourModal() {
     ...(t.creative.items.academicServices.referralLinks ?? []),
   ];
 
-  let activeReferralIdx = -1;
-  if (isOpen && tour.stage === 'details' && referralItems.length > 0) {
-    const start = track.stageTiming.detailsStart;
-    const span = Math.max(1, track.stageTiming.linksStart - start);
-    const ratio = Math.max(0, Math.min(0.999, (tour.currentTime - start) / span));
-    activeReferralIdx = Math.floor(ratio * referralItems.length);
-  }
+  const activeReferralIdx = useTourDetailCursor(
+    isOpen && tour.stage === 'details',
+    track.stageTiming.detailsStart,
+    track.stageTiming.linksStart,
+    referralItems.length
+  );
 
   const socialChannels = [
     telegram
@@ -145,18 +144,18 @@ export function ClosingTourModal() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-6"
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/72 sm:bg-black/60 sm:backdrop-blur-sm p-0 sm:p-6"
           onClick={tour.stopTour}
           role="dialog"
           aria-modal="true"
           aria-labelledby="closing-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0, y: 20, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 16, scale: 0.985 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
           >
@@ -215,7 +214,6 @@ export function ClosingTourModal() {
                   cueKeyPrefix="closing"
                   activeCue={tour.activeCue}
                   nextCue={nextCue}
-                  currentTime={tour.currentTime}
                 />
               </div>
             )}

@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom';
 import { ExternalLink, Github, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import type { ProjectItem } from '../data/projects';
-import { useProjectTour, type TourStage } from '../hooks/useProjectTour';
+import { useProjectTour, useTourDetailCursor, type TourStage } from '../hooks/useProjectTour';
 import { useI18n } from '../i18n';
 import { LiveSubtitleText } from './LiveSubtitleText';
 import { ProjectPreview } from './ProjectPreview';
@@ -65,18 +65,7 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
     project && tour.currentStep.kind === 'project' && tour.currentStep.id === project.id
       ? tour.currentStep.track
       : null;
-  const screenshotCount = project?.screenshots?.length ?? (project?.screenshotUrl ? 1 : 0);
-  let forcedSlideIndex: number | undefined;
-  if (isTourControlling && audioMeta && screenshotCount > 1 && audioMeta.stageTiming.slideCueTimes) {
-    const times = audioMeta.stageTiming.slideCueTimes;
-    let slideIdx = 0;
-    for (let i = 0; i < times.length; i++) {
-      if (tour.currentTime >= times[i]) {
-        slideIdx = i;
-      }
-    }
-    forcedSlideIndex = Math.min(screenshotCount - 1, slideIdx);
-  }
+  const forcedSlideIndex = isTourControlling ? tour.forcedSlideIndex : undefined;
 
   // Exact timestamp-driven feature highlight cursor during the 'details' stage
   const activeStage = isTourControlling ? tour.stage : null;
@@ -87,13 +76,12 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
       : t.projects.items[project.id].highlights.length
     : 0;
 
-  let activeFeatureIdx = -1;
-  if (isTourControlling && activeStage === 'details' && audioMeta && highlightsCount > 0) {
-    const start = audioMeta.stageTiming.detailsStart;
-    const span = Math.max(1, audioMeta.stageTiming.linksStart - start);
-    const ratio = Math.max(0, Math.min(0.999, (tour.currentTime - start) / span));
-    activeFeatureIdx = Math.floor(ratio * highlightsCount);
-  }
+  const activeFeatureIdx = useTourDetailCursor(
+    Boolean(isTourControlling && activeStage === 'details' && audioMeta),
+    audioMeta?.stageTiming.detailsStart ?? 0,
+    audioMeta?.stageTiming.linksStart ?? 1,
+    highlightsCount
+  );
 
   const nextCue = useMemo(() => {
     if (!audioMeta || !tour.activeCue) return null;
@@ -120,18 +108,18 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
-          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 backdrop-blur-sm p-0 sm:p-6"
+          transition={{ duration: 0.15 }}
+          className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/72 sm:bg-black/60 sm:backdrop-blur-sm p-0 sm:p-6"
           onClick={onClose}
           role="dialog"
           aria-modal="true"
           aria-labelledby="project-modal-title"
         >
           <motion.div
-            initial={{ opacity: 0, y: 28, scale: 0.98 }}
+            initial={{ opacity: 0, y: 20, scale: 0.985 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.98 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            exit={{ opacity: 0, y: 16, scale: 0.985 }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             onClick={(e) => e.stopPropagation()}
             className="w-full sm:max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl border border-[var(--border-hairline)] bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-2xl"
           >
@@ -196,7 +184,6 @@ export function ProjectModal({ project, onClose }: ProjectModalProps) {
                   cueKeyPrefix={project.id}
                   activeCue={tour.activeCue}
                   nextCue={nextCue}
-                  currentTime={tour.currentTime}
                 />
               </div>
             )}
